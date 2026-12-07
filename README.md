@@ -1,6 +1,8 @@
 # tool
 Misc tools as mini websites
 
+**Browser only:** every tool here runs entirely in your browser. No backend, no uploads, nothing you enter leaves your machine.
+
 ## Tools
 - [paste](paste/) – paste ASCII tables / markdown, copy as rich HTML for Teams
 
