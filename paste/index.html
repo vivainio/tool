@@ -17,9 +17,9 @@
 </style>
 </head>
 <body>
-<h1>paste – ASCII table → Teams-ready table</h1>
+<h1>paste – ASCII tables &amp; markdown → rich text</h1>
 <div class="bar">
-  <button id="copy">Copy for Teams</button>
+  <button id="copy">Copy rich text</button>
   <label><input type="checkbox" id="hdr" checked> First row is header</label>
   <span id="msg"></span>
 </div>
@@ -152,12 +152,12 @@ async function copy() {
       'text/html': new Blob([html], { type: 'text/html' }),
       'text/plain': new Blob([allText(blocks)], { type: 'text/plain' }),
     })]);
-    $('msg').textContent = 'Copied – paste into Teams';
+    $('msg').textContent = 'Copied – paste anywhere';
   } catch (e) {
     const r = document.createRange(); r.selectNodeContents($('out'));
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
     document.execCommand('copy'); s.removeAllRanges();
-    $('msg').textContent = 'Copied (fallback) – paste into Teams';
+    $('msg').textContent = 'Copied (fallback) – paste anywhere';
   }
 }
 
