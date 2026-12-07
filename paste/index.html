@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>cleanclip</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; padding: 20px; background: #f5f5f5; color: #222; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  textarea { width: 100%; height: 320px; box-sizing: border-box; font: 13px ui-monospace, Menlo, monospace; padding: 8px; white-space: pre; }
+  #out { background: #fff; border: 1px solid #ccc; padding: 8px; height: 320px; overflow: auto; box-sizing: border-box; }
+  .bar { margin: 12px 0; display: flex; gap: 16px; align-items: center; }
+  button { font-size: 14px; padding: 6px 14px; cursor: pointer; }
+  #msg { color: #2a7; }
+</style>
+</head>
+<body>
+<h1>cleanclip – ASCII table → Teams-ready table</h1>
+<div class="bar">
+  <button id="copy">Copy for Teams</button>
+  <label><input type="checkbox" id="hdr" checked> First row is header</label>
+  <span id="msg"></span>
+</div>
+<div class="wrap">
+  <textarea id="in" placeholder="Paste ASCII tables and/or markdown here…" autofocus></textarea>
+  <div id="out"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const PIPE = /[|│┃║]/;
+const BORDER_ONLY = /^[\s\-+=|:─━│┃┌┐└┘├┤┬┴┼╔╗╚╝╠╣╦╩╬═║╞╡╪╟╢╫╤╧╥╨┏┓┗┛┣┫┳┻╋┠┨┯┷┿╂]*$/;
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// ---------- inline markdown ----------
+function inline(raw) {
+  const stash = [];
+  let s = esc(raw).replace(/`([^`]+)`/g, (m, c) => {
+    stash.push(`<code style="font-family:Consolas,monospace;background:#eee;padding:0 3px">${c}</code>`);
+    return `\u0000${stash.length - 1}\u0000`;
+  });
+  s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>')
+       .replace(/\*\*(.+?)\*\*|__(.+?)__/g, (m, a, b) => `<b>${a || b}</b>`)
+       .replace(/~~(.+?)~~/g, '<s>$1</s>')
+       .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\*)/g, '$1<i>$2</i>')
+       .replace(/(^|\W)_([^_\s][^_]*?)_(?!\w)/g, '$1<i>$2</i>');
+  return s.replace(/\u0000(\d+)\u0000/g, (m, n) => stash[n]);
+}
+
+// ---------- block markdown ----------
+function mdToHtml(lines) {
+  let out = '', para = [], list = null, quote = [];
+  const flushPara = () => { if (para.length) out += `<p style="margin:0">${para.join('<br>')}</p>`; para = []; };
+  const flushList = () => { if (list) out += `<${list.t}>${list.items.map(i => `<li>${i}</li>`).join('')}</${list.t}>`; list = null; };
+  const flushQuote = () => { if (quote.length) out += `<blockquote style="border-left:3px solid #aaa;margin:0;padding-left:8px">${quote.join('<br>')}</blockquote>`; quote = []; };
+  const flushAll = () => { flushPara(); flushList(); flushQuote(); };
+  const sizes = [22, 20, 18, 16, 15, 14];
+  for (const l of lines) {
+    let m;
+    if ((m = l.match(/^\s*(#{1,6})\s+(.*)$/))) {
+      flushAll();
+      out += `<p style="margin:0;font-size:${sizes[m[1].length - 1]}px"><b>${inline(m[2])}</b></p>`;
+    } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) {
+      flushAll(); out += '<hr>';
+    } else if ((m = l.match(/^\s*[-*+]\s+(.*)$/))) {
+      flushPara(); flushQuote();
+      if (!list || list.t !== 'ul') { flushList(); list = { t: 'ul', items: [] }; }
+      list.items.push(inline(m[1]));
+    } else if ((m = l.match(/^\s*\d+[.)]\s+(.*)$/))) {
+      flushPara(); flushQuote();
+      if (!list || list.t !== 'ol') { flushList(); list = { t: 'ol', items: [] }; }
+      list.items.push(inline(m[1]));
+    } else if ((m = l.match(/^\s*>\s?(.*)$/))) {
+      flushPara(); flushList(); quote.push(inline(m[1]));
+    } else {
+      flushList(); flushQuote(); para.push(inline(l.trim()));
+    }
+  }
+  flushAll();
+  return out;
+}
+
+// ---------- table detection / parsing ----------
+function splitCells(l, mode) {
+  if (mode === 'pipe') return l.trim().replace(/^[|│┃║]/, '').replace(/[|│┃║]$/, '').split(/[|│┃║]/).map(c => c.trim());
+  if (mode === 'tab') return l.split('\t').map(c => c.trim());
+  return l.trim().split(/\s{2,}/);
+}
+
+function tableMode(lines) {
+  if (lines.length < 2) return null;
+  if (lines.filter(l => PIPE.test(l)).length >= 2) return 'pipe';
+  if (lines.filter(l => l.includes('\t')).length >= 2) return 'tab';
+  const counts = lines.map(l => l.trim().split(/\s{2,}/).length);
+  if (counts[0] >= 2 && counts.every(c => c === counts[0])) return 'space';
+  return null;
+}
+
+function parseBlocks(text) {
+  return text.replace(/\r/g, '').split(/\n\s*\n/).map(chunk => {
+    let lines = chunk.split('\n').filter(l => l.trim());
+    const fenced = lines.length && /^\s*```/.test(lines[0]);
+    lines = lines.filter(l => !/^\s*```/.test(l));
+    if (!lines.length) return null;
+    const dataLines = lines.filter(l => !BORDER_ONLY.test(l));
+    const mode = tableMode(dataLines);
+    if (mode) return { type: 'table', rows: dataLines.map(l => splitCells(l, mode)), raw: chunk };
+    if (fenced) return { type: 'pre', lines, raw: lines.join('\n') };
+    return { type: 'md', lines, raw: lines.join('\n') };
+  }).filter(Boolean);
+}
+
+// ---------- output ----------
+const TBL = 'border-collapse:collapse;font-family:Segoe UI,Arial,sans-serif;font-size:14px;';
+const CELL = 'border:1px solid #999;padding:4px 8px;text-align:left;';
+const HEAD = CELL + 'background:#e8e8e8;font-weight:bold;';
+const GAP = '<p style="margin:0">&nbsp;</p>';
+
+function tableHtml(rows, header) {
+  const w = Math.max(...rows.map(r => r.length));
+  let h = `<table style="${TBL}">`;
+  rows.forEach((r, i) => {
+    const th = header && i === 0, tag = th ? 'th' : 'td';
+    h += '<tr>';
+    for (let c = 0; c < w; c++) h += `<${tag} style="${th ? HEAD : CELL}">${inline(r[c] || '')}</${tag}>`;
+    h += '</tr>';
+  });
+  return h + '</table>';
+}
+
+function blockHtml(b, header) {
+  if (b.type === 'table') return tableHtml(b.rows, header);
+  if (b.type === 'pre') return `<pre style="font-family:Consolas,monospace;background:#f3f3f3;padding:6px;margin:0">${esc(b.raw)}</pre>`;
+  return mdToHtml(b.lines);
+}
+const allHtml = (blocks, header) => blocks.map(b => blockHtml(b, header)).join(GAP);
+const allText = blocks => blocks.map(b => b.type === 'table' ? b.rows.map(r => r.join('\t')).join('\n') : b.raw).join('\n\n');
+
+function render() {
+  $('out').innerHTML = allHtml(parseBlocks($('in').value), $('hdr').checked);
+  $('msg').textContent = '';
+}
+
+async function copy() {
+  const blocks = parseBlocks($('in').value);
+  if (!blocks.length) return;
+  const html = allHtml(blocks, $('hdr').checked);
+  try {
+    await navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob([html], { type: 'text/html' }),
+      'text/plain': new Blob([allText(blocks)], { type: 'text/plain' }),
+    })]);
+    $('msg').textContent = 'Copied – paste into Teams';
+  } catch (e) {
+    const r = document.createRange(); r.selectNodeContents($('out'));
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    document.execCommand('copy'); s.removeAllRanges();
+    $('msg').textContent = 'Copied (fallback) – paste into Teams';
+  }
+}
+
+$('in').addEventListener('input', render);
+$('hdr').addEventListener('change', render);
+$('copy').addEventListener('click', copy);
+$('in').addEventListener('paste', () => setTimeout(() => { render(); copy(); }, 0));
+</script>
+</body>
+</html>
