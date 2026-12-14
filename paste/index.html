@@ -98,12 +98,47 @@ function tableMode(lines) {
   return null;
 }
 
+function gridRows(lines) {
+  const top = /^\s*[┌┏╔].*[┐┓╗]\s*$/;
+  const bottom = /^\s*[└┗╚].*[┘┛╝]\s*$/;
+  const divider = /^\s*[├┣╠].*[┤┫╣]\s*$/;
+  const cellLine = /^\s*[│┃║].*[│┃║]\s*$/;
+  if (!top.test(lines[0]) || !bottom.test(lines.at(-1))) return null;
+
+  const body = lines.slice(1, -1);
+  if (!body.every(line => BORDER_ONLY.test(line) && divider.test(line) || cellLine.test(line))) return null;
+  // A header divider alone is also common in tables with one row per line.
+  if (body.filter(line => divider.test(line)).length < 2) return null;
+
+  const rows = [];
+  let row = null;
+  for (const line of body) {
+    if (divider.test(line)) {
+      row = null;
+      continue;
+    }
+    const cells = splitCells(line, 'pipe');
+    if (!row) {
+      row = cells;
+      rows.push(row);
+    } else {
+      if (cells.length !== row.length) return null;
+      cells.forEach((cell, index) => {
+        if (cell) row[index] = row[index] ? row[index] + ' ' + cell : cell;
+      });
+    }
+  }
+  return rows;
+}
+
 function parseBlocks(text) {
   return text.replace(/\r/g, '').split(/\n\s*\n/).map(chunk => {
     let lines = chunk.split('\n').filter(l => l.trim());
     const fenced = lines.length && /^\s*```/.test(lines[0]);
     lines = lines.filter(l => !/^\s*```/.test(l));
     if (!lines.length) return null;
+    const grid = gridRows(lines);
+    if (grid) return { type: 'table', rows: grid, raw: chunk };
     const dataLines = lines.filter(l => !BORDER_ONLY.test(l));
     const mode = tableMode(dataLines);
     if (mode) return { type: 'table', rows: dataLines.map(l => splitCells(l, mode)), raw: chunk };
