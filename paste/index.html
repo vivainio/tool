@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>paste</title>
 <style>
   * { box-sizing: border-box; }
@@ -14,10 +15,12 @@
   .bar { margin: 12px 0; display: flex; gap: 16px; align-items: center; }
   button { font-size: 14px; padding: 6px 14px; cursor: pointer; }
   #msg { color: #2a7; }
+  .note { font-size: 12px; color: #666; margin: -6px 0 10px; }
 </style>
 </head>
 <body>
 <h1>paste – ASCII tables &amp; markdown → rich text</h1>
+<p class="note">Everything stays in your browser: nothing is uploaded, and a Content Security Policy blocks all network connections from this page.</p>
 <div class="bar">
   <button id="copy">Copy rich text</button>
   <label><input type="checkbox" id="hdr" checked> First row is header</label>
